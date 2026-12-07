@@ -1,0 +1,208 @@
+workflows:
+  ios_sprint_release:
+    name: SectorKit iOS Release
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: Apple_API
+    environment:
+      groups:
+        - apple_signing
+      vars:
+        BUNDLE_ID: "com.owenlo.sectorkit"
+        XCODE_PROJECT: "SectorKit.xcodeproj"
+        XCODE_SCHEME: "SectorKit"
+      xcode: latest
+    scripts:
+      - name: Signing setup, fetch profiles, generate project, and verify provisioning
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          trap 'rm -f /tmp/cert_key.pem /tmp/profile.plist' EXIT
+
+          if [ -z "${DIST_CERT_PRIVATE_KEY:-}" ]; then
+            echo "ERROR: DIST_CERT_PRIVATE_KEY is empty or missing." >&2
+            exit 1
+          fi
+
+          # 1. Initialize temporary keychain
+          keychain initialize
+
+          # 2. Decode reusable distribution private key from Codemagic encrypted env var
+          if printf '%s' "$DIST_CERT_PRIVATE_KEY" | grep -q "BEGIN"; then
+            printf '%s\n' "$DIST_CERT_PRIVATE_KEY" > /tmp/cert_key.pem
+          else
+            printf '%s' "$DIST_CERT_PRIVATE_KEY" | tr -d '\r\n ' | base64 --decode > /tmp/cert_key.pem
+          fi
+          chmod 600 /tmp/cert_key.pem
+          openssl rsa -in /tmp/cert_key.pem -check -noout >/dev/null
+
+          # 3. Fetch or create App Store signing files using reusable private key
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create \
+            --certificate-key=@file:/tmp/cert_key.pem
+
+          # 4. Add fetched certificates to keychain and remove temp private key
+          keychain add-certificates
+          rm -f /tmp/cert_key.pem
+
+          # 5. Generate Xcode project via XcodeGen
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+
+          # 6. Apply provisioning profiles to the generated Xcode project
+          xcode-project use-profiles --project "$XCODE_PROJECT"
+
+          # 7. Parse .mobileprovision via security cms -D + PlistBuddy
+          TEAM_ID=""
+          PROFILE_UUID=""
+          for profile_dir in \
+            "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            [ -d "$profile_dir" ] || continue
+            for p in "$profile_dir"/*.mobileprovision; do
+              [ -f "$p" ] || continue
+              security cms -D -i "$p" > /tmp/profile.plist
+              app_id=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" /tmp/profile.plist 2>/dev/null || true)
+              case "$app_id" in
+                *."$BUNDLE_ID")
+                  TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" /tmp/profile.plist)
+                  PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" /tmp/profile.plist)
+                  break 2
+                  ;;
+              esac
+            done
+          done
+
+          # 8. Echo non-empty TEAM_ID and PROFILE_UUID and export to CM_ENV
+          echo "TEAM_ID=$TEAM_ID"
+          echo "PROFILE_UUID=$PROFILE_UUID"
+          if [ -z "$TEAM_ID" ] || [ -z "$PROFILE_UUID" ]; then
+            echo "ERROR: Missing TEAM_ID or PROFILE_UUID after parsing provisioning profile." >&2
+            exit 1
+          fi
+          {
+            echo "TEAM_ID=$TEAM_ID"
+            echo "PROFILE_UUID=$PROFILE_UUID"
+          } >> "$CM_ENV"
+
+      - name: Run iOS Simulator unit tests
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          SIM_UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devices in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      print(d["udid"])
+                      sys.exit(0)
+          ')
+          if [ -z "$SIM_UDID" ]; then
+            echo "ERROR: No available iPhone simulator found." >&2
+            exit 1
+          fi
+          echo "Running tests on simulator $SIM_UDID"
+          xcodebuild test \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Archive and export signed IPA (Manual signing)
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ -z "${TEAM_ID:-}" ] || [ -z "${PROFILE_UUID:-}" ]; then
+            echo "ERROR: TEAM_ID and PROFILE_UUID must be non-empty." >&2
+            exit 1
+          fi
+
+          mkdir -p "$CM_BUILD_DIR/build/ipa"
+
+          xcodebuild archive \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$CM_BUILD_DIR/build/SectorKit.xcarchive" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            CURRENT_PROJECT_VERSION="${PROJECT_BUILD_NUMBER:-1}"
+
+          cat > /tmp/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>destination</key>
+            <string>export</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${PROFILE_UUID}</string>
+            </dict>
+            <key>stripSwiftSymbols</key>
+            <true/>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$CM_BUILD_DIR/build/SectorKit.xcarchive" \
+            -exportPath "$CM_BUILD_DIR/build/ipa" \
+            -exportOptionsPlist /tmp/ExportOptions.plist
+
+      - name: Verify signed IPA
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          IPA_PATH=$(find "$CM_BUILD_DIR/build/ipa" -maxdepth 1 -name '*.ipa' | head -n 1)
+          if [ -z "$IPA_PATH" ]; then
+            echo "ERROR: Exported IPA not found." >&2
+            exit 1
+          fi
+          rm -rf /tmp/ipa_verify
+          mkdir -p /tmp/ipa_verify
+          unzip -q "$IPA_PATH" -d /tmp/ipa_verify
+          APP_BUNDLE=$(find /tmp/ipa_verify/Payload -maxdepth 1 -name '*.app' | head -n 1)
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+          PROFILE_FILE="$APP_BUNDLE/embedded.mobileprovision"
+          test -f "$PROFILE_FILE"
+          security cms -D -i "$PROFILE_FILE" > /tmp/embedded_profile.plist
+          EMBEDDED_APP_ID=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" /tmp/embedded_profile.plist)
+          echo "Verified IPA: $IPA_PATH ($EMBEDDED_APP_ID)"
+          case "$EMBEDDED_APP_ID" in
+            "${TEAM_ID}.${BUNDLE_ID}") ;;
+            *)
+              echo "ERROR: Unexpected embedded application-identifier: $EMBEDDED_APP_ID" >&2
+              exit 1
+              ;;
+          esac
+          rm -rf /tmp/ipa_verify /tmp/embedded_profile.plist
+    artifacts:
+      - build/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false

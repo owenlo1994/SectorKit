@@ -1,0 +1,14 @@
+.DS_Store
+*.xcodeproj
+*.xcworkspace
+build/
+DerivedData/
+.build/
+xcuserdata/
+*.pem
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+.env
+.env.*
