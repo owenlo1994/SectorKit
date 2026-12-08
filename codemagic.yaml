@@ -200,6 +200,12 @@ workflows:
               exit 1
               ;;
           esac
+          DEVICE_FAMILIES=$(/usr/libexec/PlistBuddy -c "Print :UIDeviceFamily" "$APP_BUNDLE/Info.plist")
+          echo "UIDeviceFamily=$DEVICE_FAMILIES"
+          if echo "$DEVICE_FAMILIES" | grep -qE '^[[:space:]]*2[[:space:]]*$'; then
+            echo "ERROR: Unexpected iPad UIDeviceFamily (2) in iPhone-only build." >&2
+            exit 1
+          fi
           rm -rf /tmp/ipa_verify /tmp/embedded_profile.plist
     artifacts:
       - build/ipa/*.ipa
