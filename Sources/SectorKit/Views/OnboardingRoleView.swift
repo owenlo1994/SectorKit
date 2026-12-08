@@ -8,11 +8,11 @@ struct OnboardingRoleView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("SectorKit: Crew Roster")
+                    Text("SectorKit")
                         .font(.largeTitle.bold())
                         .foregroundStyle(SectorKitColors.inkPrimary)
 
-                    Text("Little tools for long duty days.")
+                    Text("The tools that crew needs")
                         .font(.headline)
                         .foregroundStyle(SectorKitColors.inkSecondary)
                 }

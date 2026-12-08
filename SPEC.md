@@ -1,8 +1,8 @@
 # SectorKit — Master Antigravity Handoff (v2.4 Final)
 
 Build an **English-only**, iOS 17+ SwiftUI daily companion for pilots and cabin crew.
-- **App Name:** `SectorKit: Crew Roster` (Subtitle: `Packing Widget & Flight Tools`)
-- **Tagline:** *Little tools for long duty days.*
+- **App Name:** `SectorKit` (App Store Name <=30 chars; fallback `SectorKit: Crew Tools` | Subtitle: `The tools that crew needs`)
+- **Tagline:** *The tools that crew needs*
 - **Core Loop:** One on-device roster powers **Packing Widget -> Today & Crew Room -> Family Roster Export -> Paper-Copy Logbook & Offline Tools**.
 - **Dual Mode (`UserRole`):** `.pilot` / `.cabin` selectable at onboarding and in Settings inside ONE app (avoids Guideline 4.3).
 
