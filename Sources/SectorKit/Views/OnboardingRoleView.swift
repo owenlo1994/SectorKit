@@ -12,7 +12,7 @@ struct OnboardingRoleView: View {
                         .font(.largeTitle.bold())
                         .foregroundStyle(SectorKitColors.inkPrimary)
 
-                    Text("The tools that crew needs")
+                    Text("Pilot & Crew Tools")
                         .font(.headline)
                         .foregroundStyle(SectorKitColors.inkSecondary)
                 }

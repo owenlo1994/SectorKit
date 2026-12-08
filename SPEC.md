@@ -1,13 +1,16 @@
 # SectorKit — Master Antigravity Handoff (v2.4 Final)
 
 Build an **English-only**, iOS 17+ SwiftUI daily companion for pilots and cabin crew.
-- **App Name:** `SectorKit` (App Store Name <=30 chars; fallback `SectorKit: Crew Tools` | Subtitle: `The tools that crew needs`)
-- **Tagline:** *The tools that crew needs*
+- **App Name:** `SectorKit: Pilot & Crew Tools` (Subtitle: `Roster, Logbook & Weather Pack`)
+- **Tagline:** *Roster, Logbook & Weather Pack*
 - **Core Loop:** One on-device roster powers **Packing Widget -> Today & Crew Room -> Family Roster Export -> Paper-Copy Logbook & Offline Tools**.
 - **Dual Mode (`UserRole`):** `.pilot` / `.cabin` selectable at onboarding and in Settings inside ONE app (avoids Guideline 4.3).
 
 ## 0. Canonical Lock & Locked Identifiers
 - **Canonical Status:** `LOCKED (Sprint 0 — Director alone edits DESIGN.md and triggers CI)`
+- **App Store Connect App ID:** `6844359753` (SKU: `SECTORKIT2026`)
+- **Apple Team ID:** `49SFPZD545`
+- **Codemagic App ID:** `6b16e8ede2ebdad8c2ae2ccb`
 - **Primary Bundle ID (App):** `com.owenlo.sectorkit`
 - **Future Widget Bundle ID (Sprint 2+):** `com.owenlo.sectorkit.PackingWidget`
 - **Future App Group (Sprint 2+):** `group.com.owenlo.sectorkit`

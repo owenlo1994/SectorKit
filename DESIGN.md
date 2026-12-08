@@ -1,7 +1,7 @@
 # SectorKit — DESIGN.md (Visual System & Widget Spec)
 
 Structured after `VoltAgent/awesome-design-md`. **Director alone edits `DESIGN.md`; UI agent implements assigned sections only.**
-- **App Name:** `SectorKit` — *The tools that crew needs* (English-only)
+- **App Name:** `SectorKit: Pilot & Crew Tools` — *Roster, Logbook & Weather Pack* (English-only)
 - **Visual Direction:** Flighty-grade `systemMedium` Packing Widget, calm utility on Today & Tools, crisp 1:1 Paper-Copy Logbook, and relaxed travel-journal Map. Never a dark EFB clone or a colored-dot iOS Settings-list clone.
 
 ## 1. Color Tokens & Surfaces
