@@ -2,7 +2,7 @@ import XCTest
 @testable import SectorKit
 
 final class RosterAndFamilyExportTests: XCTestCase {
-    func testParseICSRespectsExplicitReportAndFoldedLines() {
+    func testParseICSRespectsExplicitReportAndFoldedLines() throws {
         let ics = """
         BEGIN:VCALENDAR\r
         BEGIN:VEVENT\r
@@ -37,9 +37,9 @@ final class RosterAndFamilyExportTests: XCTestCase {
         XCTAssertEqual(first.departureCode, "HKG")
         XCTAssertEqual(first.arrivalCode, "KIX")
         XCTAssertEqual(first.aircraftType, "B77W")
-        XCTAssertNotNil(first.reportTime)
-        XCTAssertNotNil(first.packingTriggerDate)
-        XCTAssertEqual(first.reportTime?.timeIntervalSince(first.packingTriggerDate!), 5 * 3600, accuracy: 1.0)
+        let reportTime = try XCTUnwrap(first.reportTime)
+        let packingTrigger = try XCTUnwrap(first.packingTriggerDate)
+        XCTAssertEqual(reportTime.timeIntervalSince(packingTrigger), 5 * 3600, accuracy: 1.0)
 
         // Never silently substitute STD when report time is missing
         let second = parsed[1]
