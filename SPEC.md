@@ -43,7 +43,7 @@ Build an **English-only**, iOS 17+ SwiftUI daily companion for pilots and cabin 
   - Compact flight/report + **Pilot:** plain-language `AWC` METAR/TAF workload cue + `Radar in Windy` / `Webcams in Windy` links; **Cabin:** simplified WeatherKit hourly + packing view. Destination **Crew Room** visibly above the fold.
 - **Crew Room (Free Forever — Apple Guideline 1.2):**
   - CloudKit Public DB (strictly separate from private roster/logbook). Airport-tagged threads + replies (`channel`: `pilot` default for Pilot, `cabin` default for Cabin; optional `Food / Layover` tag), sorted by airport + latest reply. Read signed-out where supported; stable author ID to post.
-  - **Named Moderator & Inbox:** `Owen Lo (Developer / Lead Moderator)` · `owenlo1994@gmail.com` (published visibly in Crew Room & Settings).
+  - **Named Moderator & Inbox:** `Owen Lo (Developer / Lead Moderator)` · `owenlo1994@gmail.com` (published in Settings only per owner direction; in-app report/block remain active in Crew Room).
   - **Mandatory Controls & Tests:** Keyword filtering on **posts AND replies**; **private** reports; **app-wide author blocking**; moderator **content removal AND posting suspension**; 24h internal response target; pre-share confidentiality reminder (no company manuals/PII); withdrawal purges body on sync; zero fabricated seed posts.
 - **Logbook — Paper-Copy Aid (Pilot Pro Only; Hidden in Cabin Mode):**
   - Positioned strictly as **Personal Flight Log & Paper-Copy Aid** (disclaimer: *Personal flight log & paper-copy aid — not an authority-certified legal document*).
