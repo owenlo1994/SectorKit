@@ -1,0 +1,129 @@
+name: SectorKit Internal TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'New build number above the latest App Store Connect build'
+        type: string
+        required: true
+      rebuild_same_commit:
+        description: Allow a new build for an already uploaded commit
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ios-internal-testflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && vars.ACTIONS_FREE_ONLY_CONFIRMED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      ALLOW_REPEAT: ${{ inputs.rebuild_same_commit }}
+      ASC_ID: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+      ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      API_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+      CERT_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+    steps:
+      - name: Validate input and credentials before allocating macOS
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "::error::Invalid build number"; exit 1; }
+          for key in ASC_ID ISSUER API_KEY CERT_KEY; do
+            [[ -n "${!key}" ]] || { echo "::error::Missing $key"; exit 1; }
+          done
+          [[ "$ALLOW_REPEAT" == true ]] && exit 0
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[] | select(.status == "completed") | .id')
+          for id in $ids; do
+            jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?filter=all&per_page=100" --jq '.jobs[] | select(.name == "upload" and .conclusion == "success") | .id')
+            if [[ -n "$jobs" ]]; then
+              echo "::error::This commit already has a successful upload. Select rebuild_same_commit only for an intentional new build number."
+              exit 1
+            fi
+          done
+          if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 ]]; then
+            jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[] | select(.name == "upload" and .conclusion == "success") | .id')
+            [[ -z "$jobs" ]] || { echo "::error::A previous attempt already uploaded this commit"; exit 1; }
+          fi
+  upload:
+    needs: preflight
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      BUILD_NUMBER: ${{ inputs.build_number }}
+      BUNDLE_ID: com.owenlo.sectorkit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test and generate project
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app || true
+          XCODE_MAJOR="$(xcodebuild -version | awk 'NR==1{print $2}' | cut -d. -f1)"
+          if [[ "$XCODE_MAJOR" -lt 26 ]]; then
+            LATEST_XCODE="$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            [[ -n "$LATEST_XCODE" ]] || { echo "::error::No Xcode 26+ installed"; exit 1; }
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          git diff --check
+          command -v xcodegen || brew install xcodegen
+          python3 -m venv "$RUNNER_TEMP/cli"
+          "$RUNNER_TEMP/cli/bin/pip" install codemagic-cli-tools
+          echo "$RUNNER_TEMP/cli/bin" >> "$GITHUB_PATH"
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"$BUILD_NUMBER\"/" project.yml
+          grep -Fq "CURRENT_PROJECT_VERSION: \"$BUILD_NUMBER\"" project.yml
+          xcodegen generate
+      - name: Reuse existing Apple distribution identity and profile
+        env:
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain initialize
+          key="$RUNNER_TEMP/distribution.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$CERTIFICATE_PRIVATE_KEY" > "$key"
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --certificate-key="@file:$key"
+          keychain add-certificates
+          xcode-project use-profiles --project SectorKit.xcodeproj --export-options-plist "$RUNNER_TEMP/export.plist"
+      - name: Archive and export for internal testing only
+        run: |
+          set -euo pipefail
+          options="$RUNNER_TEMP/export.plist"
+          plutil -replace testFlightInternalTestingOnly -bool YES "$options"
+          plutil -replace manageAppVersionAndBuildNumber -bool NO "$options"
+          plutil -replace destination -string export "$options"
+          python3 - "$options" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              options = plistlib.load(f)
+          assert options.get("testFlightInternalTestingOnly") is True
+          assert options.get("signingStyle") == "manual"
+          assert all(options.get("provisioningProfiles", {}).get(i) for i in ["com.owenlo.sectorkit"])
+          PY
+          xcodebuild -project SectorKit.xcodeproj -scheme SectorKit -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/SectorKit.xcarchive" archive
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SectorKit.xcarchive" \
+            -exportOptionsPlist "$options" -exportPath "$RUNNER_TEMP/ipa"
+      - name: Upload to App Store Connect without review submission
+        env:
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          files=("$RUNNER_TEMP"/ipa/*.ipa)
+          [[ ${#files[@]} == 1 && -f "${files[0]}" ]]
+          app-store-connect publish --path "${files[0]}"
